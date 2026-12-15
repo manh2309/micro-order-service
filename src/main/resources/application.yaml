@@ -9,3 +9,7 @@ spring:
     show-sql: true
 server:
   port: 9001
+
+clients:
+  product:
+    url: http://localhost:9000/v1
