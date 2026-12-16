@@ -1,20 +1,20 @@
 package com.xxxx.orderservice.service.impl;
 
 import com.xxxx.orderservice.clients.ProductClient;
+import com.xxxx.orderservice.dto.clients.request.DeductStockReq;
 import com.xxxx.orderservice.dto.clients.request.ProductFilter;
 import com.xxxx.orderservice.dto.request.CreateOrderItemReq;
 import com.xxxx.orderservice.dto.request.CreateOrderReq;
 import com.xxxx.orderservice.dto.response.ProductDTO;
 import com.xxxx.orderservice.entity.Order;
 import com.xxxx.orderservice.entity.OrderItem;
+import com.xxxx.orderservice.enums.OrderStatus;
 import com.xxxx.orderservice.exception.ApplicationException;
-import com.xxxx.orderservice.mapper.OrderItemMapper;
 import com.xxxx.orderservice.mapper.OrderMapper;
 import com.xxxx.orderservice.repository.OrderItemRepository;
 import com.xxxx.orderservice.repository.OrderRepository;
 import com.xxxx.orderservice.service.OrderService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +28,6 @@ import java.util.Map;
 public class OrderServiceImpl  implements OrderService {
 
     private final OrderMapper orderMapper;
-    private final OrderItemMapper orderItemMapper;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final ProductClient productClient;
@@ -49,11 +48,6 @@ public class OrderServiceImpl  implements OrderService {
             productDTOMap.put(product.getId(), product);
         });
 
-
-        Order order = orderMapper.toEntity(createOrderReq);
-        order.setTotalAmount(0);
-        var createdOrder = orderRepository.save(order);
-
         int totalAmount = 0;
 
         List<OrderItem>  orderItems = new ArrayList<>();
@@ -67,9 +61,10 @@ public class OrderServiceImpl  implements OrderService {
                 throw new ApplicationException("Product " + itemDTO.getProductId() + " không đủ số lượng");
             }
 
+            productDTO.setStock(productDTO.getStock() - itemDTO.getQuantity());
+
             Integer price = productDTO.getPrice();
             OrderItem orderItem = new OrderItem();
-            orderItem.setOrderId(createdOrder.getId());
             orderItem.setProductId(itemDTO.getProductId());
             orderItem.setQuantity(itemDTO.getQuantity());
             orderItem.setPrice(price);
@@ -77,8 +72,15 @@ public class OrderServiceImpl  implements OrderService {
             orderItems.add(orderItem);
             totalAmount += (price * itemDTO.getQuantity());
         }
+
+        Order order = orderMapper.toEntity(createOrderReq);
+        order.setTotalAmount(totalAmount);
+        order.setStatus(OrderStatus.APPROVED.name());
+        Order createdOrder = orderRepository.save(order);
+
+        orderItems.forEach(orderItem -> orderItem.setOrderId(createdOrder.getId()));
         orderItemRepository.saveAll(orderItems);
-        createdOrder.setTotalAmount(totalAmount);
-        return orderRepository.save(createdOrder);
+        productClient.deductStock(new DeductStockReq(createOrderReq.getOrderItems()));
+        return createdOrder;
     }
 }
